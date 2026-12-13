@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { formatDay, formatDayShort, istToday } from "@/lib/dates";
+import { formatDay, istToday } from "@/lib/dates";
 import { getStandupWithBlocker } from "@/server/queries";
 import { PageHeader } from "@/components/page-header";
 import { RelativeTime } from "@/components/relative-time";
@@ -35,7 +35,6 @@ export default async function TodayPage() {
       />
 
       <StandupForm
-        dateLabel={formatDayShort(date)}
         initial={{
           yesterday: standup?.yesterday ?? "",
           today: standup?.today ?? "",

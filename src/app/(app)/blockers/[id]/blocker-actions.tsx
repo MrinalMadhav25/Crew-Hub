@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
 import { CircleCheckBig, Hand, Undo2 } from "lucide-react";
 import { toast } from "sonner";
@@ -44,14 +45,21 @@ export function BlockerActions({
   canUnclaim: boolean;
   canResolve: boolean;
 }) {
+  const router = useRouter();
+  // After any claim/unclaim result, success or failure, re-fetch the route so the
+  // status, claimer and buttons match the database. This covers pages that were out
+  // of date when clicked: someone else claimed first, another tab changed it, or
+  // "You already claimed this." (a success the server doesn't revalidate for).
   const [, claimAction] = useActionState(async (prev: ActionResult, fd: FormData) => {
     const r = await claimBlocker(prev, fd);
     notify(r, "Couldn't claim this blocker");
+    router.refresh();
     return r;
   }, null);
   const [, unclaimAction] = useActionState(async (prev: ActionResult, fd: FormData) => {
     const r = await unclaimBlocker(prev, fd);
     notify(r, "Couldn't unclaim this blocker");
+    router.refresh();
     return r;
   }, null);
 

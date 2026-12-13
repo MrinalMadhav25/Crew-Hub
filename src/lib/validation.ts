@@ -81,3 +81,6 @@ export function firstError(error: z.ZodError): string {
 
 /** Result type shared by server actions and the forms that call them. */
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string } | null;
+
+/** saveStandup also reports the IST day ("YYYY-MM-DD") the standup was saved under. */
+export type SaveStandupResult = { ok: true; message?: string; date: string } | { ok: false; error: string } | null;

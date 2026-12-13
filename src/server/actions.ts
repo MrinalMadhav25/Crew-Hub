@@ -15,6 +15,7 @@ import {
   userAdminInput,
   uuidSchema,
   type ActionResult,
+  type SaveStandupResult,
 } from "@/lib/validation";
 
 const str = (fd: FormData, key: string) => {
@@ -30,9 +31,10 @@ const str = (fd: FormData, key: string) => {
  * Create or update the signed-in user's standup for *today in IST*. The date
  * is always computed on the server; the client cannot post for another day.
  * When "I'm blocked" is on, the standup's unresolved linked blocker is updated,
- * or a new one is created.
+ * or a new one is created. Returns the IST date it saved under, which can differ
+ * from the date the page was rendered with if the save lands after midnight IST.
  */
-export async function saveStandup(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+export async function saveStandup(_prev: SaveStandupResult, formData: FormData): Promise<SaveStandupResult> {
   const user = await requireUser();
   const blocked = str(formData, "blocked") === "on";
 
@@ -97,6 +99,7 @@ export async function saveStandup(_prev: ActionResult, formData: FormData): Prom
   return {
     ok: true,
     message: createdBlocker ? "Standup saved and blocker posted." : "Standup saved.",
+    date,
   };
 }
 

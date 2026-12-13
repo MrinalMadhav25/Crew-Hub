@@ -1,11 +1,11 @@
-import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { buildQuery } from "@/lib/utils";
+import { PendingLink } from "@/components/pending-nav";
 
 type Params = Record<string, string | number | string[] | null | undefined>;
 
-/** Prev / next links that preserve the current filters. */
+/** Prev / next links that preserve the current filters (pending-aware inside a <PendingNavProvider>). */
 export function Pagination({
   path,
   params,
@@ -26,9 +26,9 @@ export function Pagination({
     <nav aria-label="Pagination" className="flex items-center justify-between gap-2 pt-2">
       {page > 1 ? (
         <Button asChild variant="outline" size="sm">
-          <Link href={href(page - 1)} scroll={false}>
+          <PendingLink href={href(page - 1)} scroll={false}>
             <ChevronLeft /> Previous
-          </Link>
+          </PendingLink>
         </Button>
       ) : (
         <span />
@@ -36,9 +36,9 @@ export function Pagination({
       <span className="text-muted-foreground text-xs">Page {page}</span>
       {hasNext ? (
         <Button asChild variant="outline" size="sm">
-          <Link href={href(page + 1)} scroll={false}>
+          <PendingLink href={href(page + 1)} scroll={false}>
             Next <ChevronRight />
-          </Link>
+          </PendingLink>
         </Button>
       ) : (
         <span />

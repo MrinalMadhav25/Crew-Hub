@@ -6,7 +6,8 @@ import { ArrowUpRight, CheckCircle2, Info } from "lucide-react";
 import { toast } from "sonner";
 import type { BlockerStatus } from "@/db/schema";
 import { saveStandup } from "@/server/actions";
-import type { ActionResult } from "@/lib/validation";
+import type { SaveStandupResult } from "@/lib/validation";
+import { formatDayShort } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,29 +28,30 @@ type Values = {
 export function StandupForm({
   initial,
   isUpdate,
-  dateLabel,
   linkedBlocker,
 }: {
   initial: Values;
   isUpdate: boolean;
-  dateLabel: string;
   linkedBlocker: { id: string; title: string; status: BlockerStatus } | null;
 }) {
   // Controlled fields so values survive React's automatic form reset after an action.
   const [values, setValues] = useState(initial);
-  const [saved, setSaved] = useState(false);
+  // Label of the IST day the server actually saved under (not the day the page was rendered),
+  // so a save that lands just after midnight IST says the new day.
+  const [savedFor, setSavedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [, formAction] = useActionState(async (prev: ActionResult, formData: FormData) => {
+  const [, formAction] = useActionState(async (prev: SaveStandupResult, formData: FormData) => {
     const result = await saveStandup(prev, formData);
     if (result?.ok) {
-      setSaved(true);
+      const label = formatDayShort(result.date);
+      setSavedFor(label);
       setError(null);
-      toast.success(`Saved for ${dateLabel}`, {
+      toast.success(`Saved for ${label}`, {
         description: result.message && result.message !== "Standup saved." ? result.message : undefined,
       });
     } else if (result) {
-      setSaved(false);
+      setSavedFor(null);
       setError(result.error);
       toast.error("Couldn't save your standup", { description: result.error });
     }
@@ -60,7 +62,7 @@ export function StandupForm({
     <K extends keyof Values>(key: K) =>
     (value: Values[K]) => {
       setValues((v) => ({ ...v, [key]: value }));
-      setSaved(false);
+      setSavedFor(null);
     };
 
   const unresolvedLinked = linkedBlocker && linkedBlocker.status !== "resolved" ? linkedBlocker : null;
@@ -114,8 +116,15 @@ export function StandupForm({
               Flag something you need help with. It goes on the blocker board.
             </p>
           </div>
+          {/*
+            `form` points at no form on purpose: Radix resets a switch to its mount-time
+            value when its form fires "reset", and React resets the form after every
+            action, which would flip this toggle back after each save. The value is
+            submitted through the hidden input below instead.
+          */}
           <Switch
             id="blocked"
+            form="standup-blocked-switch-detached"
             checked={values.blocked}
             onCheckedChange={set("blocked")}
             aria-describedby="blocked-help"
@@ -205,9 +214,9 @@ export function StandupForm({
 
       <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
         <div aria-live="polite" className="min-h-5 text-sm">
-          {saved ? (
+          {savedFor ? (
             <span className="text-status-resolved-foreground inline-flex items-center gap-1.5 font-medium">
-              <CheckCircle2 className="size-4" aria-hidden /> Saved for {dateLabel}
+              <CheckCircle2 className="size-4" aria-hidden /> Saved for {savedFor}
             </span>
           ) : error ? (
             <span className="text-destructive">{error}</span>

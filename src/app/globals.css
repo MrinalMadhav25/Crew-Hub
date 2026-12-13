@@ -147,6 +147,15 @@
 }
 
 /* Visible keyboard focus for links/summaries/other elements without their own ring. */
+/* Thin indeterminate bar for in-page navigations (see components/pending-nav.tsx). */
+@theme {
+  --animate-pending-bar: pending-bar 1.1s ease-in-out infinite;
+  @keyframes pending-bar {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(300%); }
+  }
+}
+
 @utility focus-ring {
   outline: none;
   &:focus-visible {
