@@ -1,28 +1,38 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { CircleCheckBig, Hand, Undo2 } from "lucide-react";
+import { toast } from "sonner";
 import { claimBlocker, resolveBlocker, unclaimBlocker } from "@/server/actions";
 import type { ActionResult } from "@/lib/validation";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { FormMessage, SubmitButton } from "@/components/form-bits";
+import { SubmitButton } from "@/components/form-bits";
 
-/** One state for all three actions so the message shown is always from the latest one. */
-async function dispatch(prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  switch (formData.get("intent")) {
-    case "claim":
-      return claimBlocker(prev, formData);
-    case "unclaim":
-      return unclaimBlocker(prev, formData);
-    case "resolve":
-      return resolveBlocker(prev, formData);
-    default:
-      return { ok: false, error: "Unknown action." };
+function notify(result: ActionResult, failTitle: string) {
+  if (!result) return;
+  if (result.ok) {
+    if (result.message) toast.success(result.message);
+  } else {
+    toast.error(failTitle, { description: result.error });
   }
 }
 
+/**
+ * Only the actions the server says this user may take are rendered.
+ * The server actions enforce the same rules again.
+ */
 export function BlockerActions({
   blockerId,
   canClaim,
@@ -34,70 +44,112 @@ export function BlockerActions({
   canUnclaim: boolean;
   canResolve: boolean;
 }) {
-  const [state, action] = useActionState(dispatch, null);
-  const [resolving, setResolving] = useState(false);
+  const [, claimAction] = useActionState(async (prev: ActionResult, fd: FormData) => {
+    const r = await claimBlocker(prev, fd);
+    notify(r, "Couldn't claim this blocker");
+    return r;
+  }, null);
+  const [, unclaimAction] = useActionState(async (prev: ActionResult, fd: FormData) => {
+    const r = await unclaimBlocker(prev, fd);
+    notify(r, "Couldn't unclaim this blocker");
+    return r;
+  }, null);
+
+  const [open, setOpen] = useState(false);
   const [resolution, setResolution] = useState("");
+  const [resolveError, setResolveError] = useState<string | null>(null);
+  const [, resolveAction] = useActionState(async (prev: ActionResult, fd: FormData) => {
+    const r = await resolveBlocker(prev, fd);
+    if (r?.ok) {
+      setOpen(false);
+      setResolution("");
+      setResolveError(null);
+    } else if (r) {
+      setResolveError(r.error);
+    }
+    notify(r, "Couldn't resolve this blocker");
+    return r;
+  }, null);
+
+  if (!canClaim && !canUnclaim && !canResolve) return null;
+
+  // Claim is the primary action when available; otherwise Resolve is.
+  const resolvePrimary = !canClaim;
 
   return (
-    <div className="space-y-3">
-      {(canClaim || canUnclaim || (canResolve && !resolving)) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {canClaim && (
-            <form action={action}>
-              <input type="hidden" name="blockerId" value={blockerId} />
-              <input type="hidden" name="intent" value="claim" />
-              <SubmitButton pendingText="Claiming…">Claim</SubmitButton>
-            </form>
-          )}
-          {canUnclaim && (
-            <form action={action}>
-              <input type="hidden" name="blockerId" value={blockerId} />
-              <input type="hidden" name="intent" value="unclaim" />
-              <SubmitButton variant="outline" pendingText="Unclaiming…">
-                Unclaim
-              </SubmitButton>
-            </form>
-          )}
-          {canResolve && !resolving && (
-            <Button variant="outline" onClick={() => setResolving(true)}>
-              Resolve…
-            </Button>
-          )}
-        </div>
+    <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+      {canUnclaim && (
+        <form action={unclaimAction}>
+          <input type="hidden" name="blockerId" value={blockerId} />
+          <SubmitButton variant="outline" pendingText="Unclaiming…" className="w-full sm:w-auto">
+            <Undo2 aria-hidden /> Unclaim
+          </SubmitButton>
+        </form>
       )}
 
-      {canResolve && resolving && (
-        <Card className="py-4">
-          <CardContent className="px-4">
-            <form action={action} className="space-y-3">
+      {canResolve && (
+        <Dialog
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next);
+            if (!next) setResolveError(null);
+          }}
+        >
+          <DialogTrigger asChild>
+            <Button variant={resolvePrimary ? "default" : "outline"} className="w-full sm:w-auto">
+              <CircleCheckBig aria-hidden /> Resolve
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <form action={resolveAction} className="grid gap-4">
+              <DialogHeader>
+                <DialogTitle>Resolve blocker</DialogTitle>
+                <DialogDescription>Write down the fix so the next person who hits this can find it.</DialogDescription>
+              </DialogHeader>
               <input type="hidden" name="blockerId" value={blockerId} />
-              <input type="hidden" name="intent" value="resolve" />
               <div className="space-y-2">
-                <Label htmlFor="resolution">How was it resolved?</Label>
+                <Label htmlFor="resolution">Resolution note</Label>
                 <Textarea
                   id="resolution"
                   name="resolution"
                   required
                   maxLength={4000}
-                  rows={3}
-                  autoFocus
-                  placeholder="Write down the fix so the next person can find it."
+                  rows={4}
+                  placeholder="e.g. Added platform: linux/amd64 to the postgres service in docker-compose."
+                  aria-invalid={resolveError ? true : undefined}
+                  aria-describedby={resolveError ? "resolution-error" : undefined}
                   value={resolution}
                   onChange={(e) => setResolution(e.target.value)}
                 />
+                {resolveError && (
+                  <p id="resolution-error" className="text-destructive text-sm">
+                    {resolveError}
+                  </p>
+                )}
               </div>
-              <div className="flex gap-2">
-                <SubmitButton pendingText="Resolving…">Mark resolved</SubmitButton>
-                <Button type="button" variant="ghost" onClick={() => setResolving(false)}>
-                  Cancel
-                </Button>
-              </div>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button type="button" variant="ghost">
+                    Cancel
+                  </Button>
+                </DialogClose>
+                <SubmitButton pendingText="Resolving…" disabled={!resolution.trim()}>
+                  Mark resolved
+                </SubmitButton>
+              </DialogFooter>
             </form>
-          </CardContent>
-        </Card>
+          </DialogContent>
+        </Dialog>
       )}
 
-      <FormMessage state={state} />
+      {canClaim && (
+        <form action={claimAction} className="sm:order-last">
+          <input type="hidden" name="blockerId" value={blockerId} />
+          <SubmitButton pendingText="Claiming…" className="w-full sm:w-auto">
+            <Hand aria-hidden /> Claim
+          </SubmitButton>
+        </form>
+      )}
     </div>
   );
 }

@@ -1,17 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Search, X } from "lucide-react";
+import { CircleCheckBig, Clock, Hand, Inbox, Search, SearchX, X } from "lucide-react";
 import { blockerStatus, type BlockerStatus } from "@/db/schema";
 import { requireUser } from "@/lib/session";
-import { formatDateTime } from "@/lib/dates";
+import { formatAge } from "@/lib/dates";
 import { buildQuery, cn, pageParam, param, paramList } from "@/lib/utils";
 import { countBlockersByStatus, listBlockers, listTeams, popularTags } from "@/server/queries";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { EmptyState } from "@/components/empty-state";
 import { FilterForm } from "@/components/filter-form";
+import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
+import { RelativeTime } from "@/components/relative-time";
 import { StatusBadge } from "@/components/status-badge";
 import { UserAvatar } from "@/components/user-avatar";
 
@@ -24,6 +27,20 @@ const TABS: { status: BlockerStatus; label: string }[] = [
   { status: "claimed", label: "Claimed" },
   { status: "resolved", label: "Resolved" },
 ];
+
+const EMPTY: Record<BlockerStatus, { title: string; description: string; icon: typeof Inbox }> = {
+  open: { title: "No open blockers. Nice.", description: "Everyone is unblocked right now.", icon: CircleCheckBig },
+  claimed: { title: "Nothing claimed", description: "Open blockers that someone picks up show here.", icon: Hand },
+  resolved: { title: "No resolved blockers yet", description: "Resolutions collect here so the next person can find them.", icon: Inbox },
+};
+
+/** Open blockers older than this are highlighted as stale. */
+const STALE_MS = 24 * 60 * 60 * 1000;
+
+/** Request time, read once per render. */
+function requestTime() {
+  return Date.now();
+}
 
 export default async function BlockersPage({ searchParams }: { searchParams: SearchParams }) {
   await requireUser();
@@ -45,124 +62,202 @@ export default async function BlockersPage({ searchParams }: { searchParams: Sea
     listBlockers({ status, team, tags, q, page }),
   ]);
 
+  const now = requestTime();
   const filters = { status: status === "open" ? undefined : status, team, q, tag: tags };
   const href = (overrides: Partial<typeof filters>) => `/blockers${buildQuery({ ...filters, ...overrides })}`;
   const toggleTag = (tag: string) =>
     href({ tag: tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag] });
   const chipTags = [...new Set([...tags, ...chips])];
   const hasFilters = Boolean(team || q || tags.length);
+  const clearHref = href({ team: undefined, q: undefined, tag: [] });
+  const empty = EMPTY[status];
 
   return (
-    <div className="space-y-5">
-      <h1 className="text-2xl font-semibold tracking-tight">Blockers</h1>
+    <div className="mx-auto max-w-3xl space-y-5">
+      <PageHeader title="Blockers" description="Help each other get unstuck. Newest first." />
 
-      <nav aria-label="Status" className="bg-muted text-muted-foreground inline-flex w-full rounded-lg p-1 sm:w-auto">
-        {TABS.map((t) => (
-          <Link
-            key={t.status}
-            href={href({ status: t.status === "open" ? undefined : t.status })}
-            aria-current={t.status === status ? "page" : undefined}
-            className={cn(
-              "flex-1 rounded-md px-3 py-1.5 text-center text-sm font-medium whitespace-nowrap transition-colors sm:flex-none",
-              t.status === status ? "bg-background text-foreground shadow-sm" : "hover:text-foreground",
-            )}
-          >
-            {t.label} <span className="text-muted-foreground text-xs">{counts[t.status]}</span>
-          </Link>
-        ))}
-      </nav>
-
-      <FilterForm action="/blockers" className="flex flex-col gap-2 sm:flex-row">
-        {filters.status && <input type="hidden" name="status" value={filters.status} />}
-        {tags.map((t) => (
-          <input key={t} type="hidden" name="tag" value={t} />
-        ))}
-        <div className="relative flex-1">
-          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-          <Input
-            type="search"
-            name="q"
-            defaultValue={q}
-            key={q}
-            placeholder="Search title, description, resolution…"
-            aria-label="Search blockers"
-            className="pl-8"
-          />
-        </div>
-        <div className="sm:w-44">
-          <NativeSelect name="team" defaultValue={team ?? ""} key={team ?? ""} aria-label="Team">
-            <option value="">All teams</option>
-            {teams.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </NativeSelect>
-        </div>
-      </FilterForm>
-
-      {chipTags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" aria-label="Filter by tag">
-          {chipTags.map((tag) => {
-            const active = tags.includes(tag);
+      <div className="space-y-3">
+        {/* Status tabs (links, so they're shareable and keyboard-friendly) */}
+        <nav aria-label="Blocker status" className="bg-muted grid grid-cols-3 rounded-lg p-1 sm:inline-grid">
+          {TABS.map((t) => {
+            const active = t.status === status;
             return (
               <Link
-                key={tag}
-                href={toggleTag(tag)}
-                aria-pressed={active}
+                key={t.status}
+                href={href({ status: t.status === "open" ? undefined : t.status })}
+                aria-current={active ? "page" : undefined}
                 className={cn(
-                  "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                  active ? "bg-primary text-primary-foreground border-primary" : "hover:bg-accent",
+                  "flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors sm:px-4",
+                  active ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                #{tag}
+                {t.label}
+                <span
+                  className={cn(
+                    "rounded px-1 text-xs tabular-nums",
+                    active ? "bg-muted text-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  {counts[t.status]}
+                </span>
               </Link>
             );
           })}
-          {hasFilters && (
-            <Link
-              href={href({ team: undefined, q: undefined, tag: [] })}
-              className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 px-2 py-0.5 text-xs"
-            >
-              <X className="size-3" /> Clear filters
-            </Link>
+        </nav>
+
+        {/* Toolbar: search, team, tags */}
+        <div className="bg-card rounded-lg border shadow-xs">
+          <FilterForm action="/blockers" className="flex flex-col gap-2 p-2 sm:flex-row" aria-label="Blocker filters">
+            {filters.status && <input type="hidden" name="status" value={filters.status} />}
+            {tags.map((t) => (
+              <input key={t} type="hidden" name="tag" value={t} />
+            ))}
+            <div className="relative flex-1">
+              <Search
+                className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
+                aria-hidden
+              />
+              <Input
+                type="search"
+                name="q"
+                defaultValue={q}
+                key={q}
+                placeholder="Search title, description, resolution…"
+                aria-label="Search blockers"
+                className="pl-8"
+              />
+            </div>
+            <div className="sm:w-44">
+              <NativeSelect name="team" defaultValue={team ?? ""} key={team ?? ""} aria-label="Team">
+                <option value="">All teams</option>
+                {teams.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          </FilterForm>
+
+          {chipTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t px-3 py-2.5">
+              <span className="type-meta mr-1" id="tag-filter-label">
+                Tags
+              </span>
+              <ul className="contents" aria-labelledby="tag-filter-label">
+                {chipTags.map((tag) => {
+                  const active = tags.includes(tag);
+                  return (
+                    <li key={tag}>
+                      <Link
+                        href={toggleTag(tag)}
+                        aria-pressed={active}
+                        aria-label={`${active ? "Remove" : "Add"} tag filter ${tag}`}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                          active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                        )}
+                      >
+                        #{tag}
+                        {active && <X className="size-3" aria-hidden />}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+              {hasFilters && (
+                <Link
+                  href={clearHref}
+                  className="text-muted-foreground hover:text-foreground ml-auto text-xs underline-offset-4 hover:underline"
+                >
+                  Clear filters
+                </Link>
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
 
       {list.items.length === 0 ? (
-        <p className="text-muted-foreground rounded-xl border border-dashed p-8 text-center text-sm">
-          {page > 1 ? "No more blockers." : hasFilters ? "No blockers match these filters." : `No ${status} blockers.`}
-        </p>
+        page > 1 ? (
+          <EmptyState icon={Inbox} title="No more blockers" description="You've reached the end of the list." />
+        ) : hasFilters ? (
+          <EmptyState
+            icon={SearchX}
+            title="No blockers match these filters"
+            description="Try a different search, or clear the filters."
+            action={
+              <Button asChild variant="outline" size="sm">
+                <Link href={clearHref}>Clear filters</Link>
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={empty.icon}
+            title={empty.title}
+            description={empty.description}
+            action={
+              <Button asChild variant="outline" size="sm">
+                <Link href="/today">Go to today&apos;s standup</Link>
+              </Button>
+            }
+          />
+        )
       ) : (
-        <ul className="space-y-3">
-          {list.items.map((b) => (
-            <li key={b.id}>
-              <Link href={`/blockers/${b.id}`} className="block">
-                <Card className="hover:bg-accent/50 gap-2 px-4 py-4 transition-colors">
-                  <div className="flex items-start justify-between gap-3">
-                    <h2 className="min-w-0 font-medium break-words">{b.title}</h2>
-                    <StatusBadge status={b.status} className="shrink-0" />
+        <ul className="bg-card divide-y overflow-hidden rounded-xl border shadow-xs">
+          {list.items.map((b) => {
+            const stale = b.status === "open" && now - b.createdAt.getTime() > STALE_MS;
+            return (
+              <li key={b.id}>
+                <Link
+                  href={`/blockers/${b.id}`}
+                  className={cn(
+                    "hover:bg-accent/60 flex gap-3 border-l-2 border-l-transparent px-4 py-3.5 transition-colors focus-visible:-outline-offset-2",
+                    stale && "border-l-status-open bg-status-open-subtle/40",
+                  )}
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={b.status} />
+                      {stale && (
+                        <Badge variant="outline" className="text-status-open-foreground border-status-open/40">
+                          <Clock aria-hidden /> Waiting {formatAge(b.createdAt, now)}
+                        </Badge>
+                      )}
+                    </div>
+                    <h2 className="text-sm font-medium break-words">{b.title}</h2>
+                    <div className="type-meta flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <UserAvatar user={b.author} className="size-4" />
+                        <span className="truncate">{b.author.name ?? b.author.email}</span>
+                      </span>
+                      {b.author.team && <span>· {b.author.team}</span>}
+                      <span>
+                        · <RelativeTime date={b.createdAt} />
+                      </span>
+                      {b.tags.map((t) => (
+                        <span key={t} className="bg-muted rounded px-1.5 py-px">
+                          #{t}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                  <p className="text-muted-foreground line-clamp-2 text-sm break-words">{b.description}</p>
-                  <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-                    <span className="flex items-center gap-1.5">
-                      <UserAvatar user={b.author} className="size-5" />
-                      {b.author.name ?? b.author.email}
-                      {b.author.team && <> · {b.author.team}</>}
-                    </span>
-                    <span>{formatDateTime(b.createdAt)}</span>
-                    {b.claimer?.id && <span>Claimed by {b.claimer.name ?? b.claimer.email}</span>}
-                    {b.tags.map((t) => (
-                      <Badge key={t} variant="secondary">
-                        #{t}
-                      </Badge>
-                    ))}
-                  </div>
-                </Card>
-              </Link>
-            </li>
-          ))}
+                  {b.claimer?.id && (
+                    <div className="flex shrink-0 items-start pt-0.5" title={`Claimed by ${b.claimer.name ?? b.claimer.email}`}>
+                      <UserAvatar
+                        user={{ name: b.claimer.name, email: b.claimer.email ?? "", image: b.claimer.image ?? null }}
+                        className="size-6"
+                      />
+                      <span className="sr-only">Claimed by {b.claimer.name ?? b.claimer.email}</span>
+                    </div>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
 

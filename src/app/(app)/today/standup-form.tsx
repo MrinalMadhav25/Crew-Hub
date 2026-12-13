@@ -2,14 +2,17 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import { ArrowUpRight, CheckCircle2, Info } from "lucide-react";
+import { toast } from "sonner";
 import type { BlockerStatus } from "@/db/schema";
 import { saveStandup } from "@/server/actions";
-import { Card, CardContent } from "@/components/ui/card";
+import type { ActionResult } from "@/lib/validation";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { FormMessage, SubmitButton } from "@/components/form-bits";
+import { SubmitButton } from "@/components/form-bits";
 import { StatusBadge } from "@/components/status-badge";
 
 type Values = {
@@ -24,21 +27,55 @@ type Values = {
 export function StandupForm({
   initial,
   isUpdate,
+  dateLabel,
   linkedBlocker,
 }: {
   initial: Values;
   isUpdate: boolean;
-  linkedBlocker: { id: string; status: BlockerStatus } | null;
+  dateLabel: string;
+  linkedBlocker: { id: string; title: string; status: BlockerStatus } | null;
 }) {
   // Controlled fields so values survive React's automatic form reset after an action.
   const [values, setValues] = useState(initial);
-  const [state, formAction] = useActionState(saveStandup, null);
-  const set = <K extends keyof Values>(key: K) => (value: Values[K]) => setValues((v) => ({ ...v, [key]: value }));
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const editingExisting = linkedBlocker && linkedBlocker.status !== "resolved";
+  const [, formAction] = useActionState(async (prev: ActionResult, formData: FormData) => {
+    const result = await saveStandup(prev, formData);
+    if (result?.ok) {
+      setSaved(true);
+      setError(null);
+      toast.success(`Saved for ${dateLabel}`, {
+        description: result.message && result.message !== "Standup saved." ? result.message : undefined,
+      });
+    } else if (result) {
+      setSaved(false);
+      setError(result.error);
+      toast.error("Couldn't save your standup", { description: result.error });
+    }
+    return result;
+  }, null);
+
+  const set =
+    <K extends keyof Values>(key: K) =>
+    (value: Values[K]) => {
+      setValues((v) => ({ ...v, [key]: value }));
+      setSaved(false);
+    };
+
+  const unresolvedLinked = linkedBlocker && linkedBlocker.status !== "resolved" ? linkedBlocker : null;
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form
+      action={formAction}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          e.currentTarget.requestSubmit();
+        }
+      }}
+      className="bg-card space-y-6 rounded-xl border p-4 shadow-xs sm:p-6"
+    >
       <div className="space-y-2">
         <Label htmlFor="yesterday">What did you do yesterday?</Label>
         <Textarea
@@ -46,7 +83,8 @@ export function StandupForm({
           name="yesterday"
           required
           maxLength={4000}
-          rows={4}
+          rows={3}
+          placeholder="Finished the login form, reviewed Diya's PR, read the deploy docs…"
           value={values.yesterday}
           onChange={(e) => set("yesterday")(e.target.value)}
         />
@@ -59,44 +97,54 @@ export function StandupForm({
           name="today"
           required
           maxLength={4000}
-          rows={4}
+          rows={3}
+          placeholder="Wire the form to the API, pair with my mentor at 3pm…"
           value={values.today}
           onChange={(e) => set("today")(e.target.value)}
         />
       </div>
 
-      <Card className="gap-3 py-4">
-        <CardContent className="space-y-4 px-4">
-          <div className="flex items-center justify-between gap-4">
+      <div className={cn("rounded-lg border transition-colors", values.blocked && "border-status-open/40 bg-status-open-subtle/40")}>
+        <div className="flex items-start justify-between gap-4 p-4">
+          <div className="space-y-1">
             <Label htmlFor="blocked" className="cursor-pointer">
               I&apos;m blocked
             </Label>
-            <Switch id="blocked" checked={values.blocked} onCheckedChange={set("blocked")} />
-            <input type="hidden" name="blocked" value={values.blocked ? "on" : ""} />
-          </div>
-
-          {linkedBlocker && (
-            <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
-              Linked blocker: <StatusBadge status={linkedBlocker.status} />
-              <Link href={`/blockers/${linkedBlocker.id}`} className="underline underline-offset-4">
-                view
-              </Link>
+            <p id="blocked-help" className="type-meta">
+              Flag something you need help with. It goes on the blocker board.
             </p>
-          )}
+          </div>
+          <Switch
+            id="blocked"
+            checked={values.blocked}
+            onCheckedChange={set("blocked")}
+            aria-describedby="blocked-help"
+            className="mt-0.5"
+          />
+          <input type="hidden" name="blocked" value={values.blocked ? "on" : ""} />
+        </div>
 
-          {values.blocked && (
-            <div className="space-y-4">
-              {editingExisting && (
-                <p className="text-muted-foreground text-xs">Saving will update your linked blocker.</p>
+        {/* Smooth reveal: grid row animates 0fr -> 1fr. Collapsed fields are disabled + inert. */}
+        <div
+          className={cn(
+            "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
+            values.blocked ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+          )}
+        >
+          <div className="overflow-hidden" inert={!values.blocked}>
+            <fieldset disabled={!values.blocked} className="space-y-4 border-t px-4 pt-4 pb-4">
+              <legend className="sr-only">Blocker details</legend>
+              {unresolvedLinked && (
+                <p className="type-meta">Saving updates your linked blocker.</p>
               )}
               <div className="space-y-2">
-                <Label htmlFor="blockerTitle">Blocker title</Label>
+                <Label htmlFor="blockerTitle">Title</Label>
                 <Input
                   id="blockerTitle"
                   name="blockerTitle"
                   required
                   maxLength={140}
-                  placeholder="e.g. Can't get the staging DB to accept connections"
+                  placeholder="Can't connect to the staging database"
                   value={values.blockerTitle}
                   onChange={(e) => set("blockerTitle")(e.target.value)}
                 />
@@ -108,7 +156,7 @@ export function StandupForm({
                   name="blockerDescription"
                   required
                   maxLength={4000}
-                  rows={4}
+                  rows={3}
                   placeholder="What have you tried? What error do you see?"
                   value={values.blockerDescription}
                   onChange={(e) => set("blockerDescription")(e.target.value)}
@@ -119,19 +167,60 @@ export function StandupForm({
                 <Input
                   id="blockerTags"
                   name="blockerTags"
-                  placeholder="comma separated, e.g. postgres, auth"
+                  placeholder="postgres, auth"
+                  aria-describedby="tags-help"
                   value={values.blockerTags}
                   onChange={(e) => set("blockerTags")(e.target.value)}
                 />
+                <p id="tags-help" className="type-meta">
+                  Comma separated, up to 5.
+                </p>
               </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </fieldset>
+          </div>
+        </div>
+      </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <SubmitButton pendingText="Saving…">{isUpdate ? "Update standup" : "Post standup"}</SubmitButton>
-        <FormMessage state={state} />
+      {unresolvedLinked && !values.blocked && (
+        <div className="bg-muted/60 flex gap-3 rounded-lg border p-3 text-sm" role="note">
+          <Info className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />
+          <p className="min-w-0">
+            Your blocker <span className="font-medium break-words">“{unresolvedLinked.title}”</span> stays on the board
+            until it&apos;s resolved.{" "}
+            <Link href={`/blockers/${unresolvedLinked.id}`} className="text-foreground inline-flex items-center gap-0.5 font-medium underline-offset-4 hover:underline">
+              View blocker <ArrowUpRight className="size-3.5" aria-hidden />
+            </Link>
+          </p>
+        </div>
+      )}
+
+      {linkedBlocker?.status === "resolved" && (
+        <p className="type-meta flex flex-wrap items-center gap-2">
+          Today&apos;s blocker <StatusBadge status="resolved" />
+          <Link href={`/blockers/${linkedBlocker.id}`} className="text-foreground underline-offset-4 hover:underline">
+            View
+          </Link>
+        </p>
+      )}
+
+      <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
+        <div aria-live="polite" className="min-h-5 text-sm">
+          {saved ? (
+            <span className="text-status-resolved-foreground inline-flex items-center gap-1.5 font-medium">
+              <CheckCircle2 className="size-4" aria-hidden /> Saved for {dateLabel}
+            </span>
+          ) : error ? (
+            <span className="text-destructive">{error}</span>
+          ) : (
+            <span className="type-meta hidden sm:inline">
+              <kbd className="bg-muted rounded border px-1 font-mono text-[0.625rem]">Ctrl</kbd> +{" "}
+              <kbd className="bg-muted rounded border px-1 font-mono text-[0.625rem]">Enter</kbd> to save
+            </span>
+          )}
+        </div>
+        <SubmitButton pendingText="Saving…" className="w-full sm:w-auto">
+          {isUpdate ? "Update standup" : "Post standup"}
+        </SubmitButton>
       </div>
     </form>
   );

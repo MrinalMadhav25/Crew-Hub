@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { formatDateTime, formatDay, istToday } from "@/lib/dates";
+import { formatDay, formatDayShort, istToday } from "@/lib/dates";
 import { getStandupWithBlocker } from "@/server/queries";
+import { PageHeader } from "@/components/page-header";
+import { RelativeTime } from "@/components/relative-time";
 import { StandupForm } from "./standup-form";
 
 export const metadata: Metadata = { title: "Today" };
@@ -15,16 +17,25 @@ export default async function TodayPage() {
   const editableBlocker = blocker && blocker.status !== "resolved" ? blocker : null;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Today&apos;s standup</h1>
-        <p className="text-muted-foreground text-sm">
-          {formatDay(date)} (IST)
-          {standup && <> · last updated {formatDateTime(standup.updatedAt)}</>}
-        </p>
-      </div>
+    <div className="mx-auto max-w-2xl space-y-6">
+      <PageHeader
+        title="Today's standup"
+        description={
+          <>
+            {formatDay(date)} <span className="type-meta">· IST</span>
+          </>
+        }
+        actions={
+          standup ? (
+            <span className="type-meta">
+              Last updated <RelativeTime date={standup.updatedAt} />
+            </span>
+          ) : null
+        }
+      />
 
       <StandupForm
+        dateLabel={formatDayShort(date)}
         initial={{
           yesterday: standup?.yesterday ?? "",
           today: standup?.today ?? "",
@@ -34,11 +45,14 @@ export default async function TodayPage() {
           blockerTags: editableBlocker?.tags.join(", ") ?? "",
         }}
         isUpdate={Boolean(standup)}
-        linkedBlocker={blocker ? { id: blocker.id, status: blocker.status } : null}
+        linkedBlocker={blocker ? { id: blocker.id, title: blocker.title, status: blocker.status } : null}
       />
 
-      <p className="text-muted-foreground text-sm">
-        See what everyone else is up to in the <Link href="/feed" className="underline underline-offset-4">feed</Link>.
+      <p className="type-meta">
+        Want to see what everyone else is up to?{" "}
+        <Link href="/feed" className="text-foreground font-medium underline-offset-4 hover:underline">
+          Open the feed
+        </Link>
       </p>
     </div>
   );

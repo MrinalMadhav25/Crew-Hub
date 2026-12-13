@@ -1,20 +1,25 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, CircleCheckBig, Clock, MessageSquare } from "lucide-react";
 import { requireUser } from "@/lib/session";
-import { formatDateTime, formatDay } from "@/lib/dates";
+import { formatAge, formatDay } from "@/lib/dates";
 import { canClaim, canResolve, canUnclaim } from "@/lib/permissions";
 import { uuidSchema } from "@/lib/validation";
 import { getBlocker, listComments } from "@/server/queries";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { RelativeTime } from "@/components/relative-time";
 import { StatusBadge } from "@/components/status-badge";
 import { UserAvatar } from "@/components/user-avatar";
 import { BlockerActions } from "./blocker-actions";
 import { CommentForm } from "./comment-form";
 
 export const metadata: Metadata = { title: "Blocker" };
+
+const STALE_MS = 24 * 60 * 60 * 1000;
+function requestTime() {
+  return Date.now();
+}
 
 export default async function BlockerPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -25,32 +30,96 @@ export default async function BlockerPage({ params }: { params: Promise<{ id: st
   if (!row) notFound();
   const { blocker, author, claimer, standupDate } = row;
 
+  const now = requestTime();
+  const stale = blocker.status === "open" && now - blocker.createdAt.getTime() > STALE_MS;
+  const claimerName = claimer?.id ? (claimer.id === user.id ? "you" : (claimer.name ?? claimer.email)) : null;
+
   return (
-    <div className="space-y-6">
-      <Link href="/blockers" className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm">
-        <ArrowLeft className="size-4" /> All blockers
+    <div className="mx-auto max-w-3xl space-y-6">
+      <Link
+        href="/blockers"
+        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm transition-colors"
+      >
+        <ArrowLeft className="size-4" aria-hidden /> All blockers
       </Link>
 
-      <div className="space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">{blocker.title}</h1>
-          <StatusBadge status={blocker.status} className="mt-1.5 shrink-0" />
+      {/* Header: status, title, meta and the primary action */}
+      <header className="space-y-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={blocker.status} />
+              {stale && (
+                <Badge variant="outline" className="text-status-open-foreground border-status-open/40">
+                  <Clock aria-hidden /> Waiting {formatAge(blocker.createdAt, now)}
+                </Badge>
+              )}
+            </div>
+            <h1 className="type-page-title break-words">{blocker.title}</h1>
+          </div>
+          <BlockerActions
+            blockerId={blocker.id}
+            canClaim={canClaim(user, blocker)}
+            canUnclaim={canUnclaim(user, blocker)}
+            canResolve={canResolve(user, blocker)}
+          />
         </div>
-        <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <span className="flex items-center gap-2">
+
+        <div className="type-meta flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-foreground flex items-center gap-2 text-sm">
             <UserAvatar user={author} className="size-6" />
             {author.name ?? author.email}
-            {author.team && <> · {author.team}</>}
           </span>
-          <span>{formatDateTime(blocker.createdAt)}</span>
+          {author.team && <Badge variant="outline" className="font-normal">{author.team}</Badge>}
+          <span>
+            Opened <RelativeTime date={blocker.createdAt} />
+          </span>
           {standupDate && (
-            <Link href={`/feed?date=${standupDate}`} className="underline underline-offset-4">
-              from standup on {formatDay(standupDate)}
+            <Link href={`/feed?date=${standupDate}`} className="underline-offset-4 hover:underline">
+              From standup on {formatDay(standupDate)}
             </Link>
           )}
         </div>
+
+        {claimerName && blocker.status !== "open" && (
+          <p className="text-muted-foreground flex items-center gap-2 text-sm">
+            <UserAvatar
+              user={{ name: claimer!.name, email: claimer!.email ?? "", image: claimer!.image ?? null }}
+              className="size-5"
+            />
+            {blocker.status === "claimed" ? "Claimed by" : "Was claimed by"}{" "}
+            <span className="text-foreground font-medium">{claimerName}</span>
+          </p>
+        )}
+      </header>
+
+      {blocker.status === "resolved" && (
+        <section
+          aria-labelledby="resolution-title"
+          className="border-status-resolved/35 bg-status-resolved-subtle rounded-xl border p-4 sm:p-5"
+        >
+          <h2
+            id="resolution-title"
+            className="text-status-resolved-foreground flex flex-wrap items-center gap-2 text-sm font-semibold"
+          >
+            <CircleCheckBig className="size-4" aria-hidden /> Resolution
+            {blocker.resolvedAt && (
+              <span className="type-meta font-normal">
+                · <RelativeTime date={blocker.resolvedAt} />
+              </span>
+            )}
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-wrap">{blocker.resolution}</p>
+        </section>
+      )}
+
+      <section aria-labelledby="details-title" className="bg-card rounded-xl border p-4 shadow-xs sm:p-5">
+        <h2 id="details-title" className="type-label">
+          Details
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-wrap">{blocker.description}</p>
         {blocker.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
+          <div className="mt-4 flex flex-wrap gap-1.5">
             {blocker.tags.map((t) => (
               <Badge key={t} variant="secondary" asChild>
                 <Link href={`/blockers?tag=${encodeURIComponent(t)}`}>#{t}</Link>
@@ -58,56 +127,31 @@ export default async function BlockerPage({ params }: { params: Promise<{ id: st
             ))}
           </div>
         )}
-      </div>
+      </section>
 
-      <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{blocker.description}</p>
-
-      {claimer?.id && blocker.status !== "open" && (
-        <p className="text-muted-foreground flex items-center gap-2 text-sm">
-          <UserAvatar user={claimer} className="size-5" />
-          {blocker.status === "claimed" ? "Claimed by" : "Was claimed by"} {claimer.id === user.id ? "you" : (claimer.name ?? claimer.email)}
-        </p>
-      )}
-
-      {blocker.status === "resolved" && (
-        <Card className="gap-2 border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/30">
-          <CardContent className="space-y-1">
-            <h2 className="text-sm font-medium">
-              Resolution{blocker.resolvedAt && <span className="text-muted-foreground font-normal"> · {formatDateTime(blocker.resolvedAt)}</span>}
-            </h2>
-            <p className="text-sm whitespace-pre-wrap break-words">{blocker.resolution}</p>
-          </CardContent>
-        </Card>
-      )}
-
-      <BlockerActions
-        blockerId={blocker.id}
-        canClaim={canClaim(user, blocker)}
-        canUnclaim={canUnclaim(user, blocker)}
-        canResolve={canResolve(user, blocker)}
-      />
-
-      <section className="space-y-4 border-t pt-6">
-        <h2 className="font-semibold">
-          Comments <span className="text-muted-foreground text-sm font-normal">({thread.length})</span>
+      <section aria-labelledby="comments-title" className="space-y-4">
+        <h2 id="comments-title" className="type-section-title flex items-center gap-2">
+          Comments <span className="type-meta font-normal tabular-nums">{thread.length}</span>
         </h2>
         {thread.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No comments yet. Got an idea? Share it below.</p>
+          <p className="text-muted-foreground flex items-center gap-2 text-sm">
+            <MessageSquare className="size-4" aria-hidden /> No comments yet. Got an idea? Share it below.
+          </p>
         ) : (
-          <ul className="space-y-4">
+          <ol className="space-y-5">
             {thread.map((c) => (
               <li key={c.id} className="flex gap-3">
                 <UserAvatar user={c.author} className="size-8" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm">
-                    <span className="font-medium">{c.author.name ?? c.author.email}</span>
-                    <span className="text-muted-foreground text-xs"> · {formatDateTime(c.createdAt)}</span>
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-sm font-medium">{c.author.name ?? c.author.email}</span>
+                    <RelativeTime date={c.createdAt} className="type-meta" />
                   </div>
-                  <p className="mt-0.5 text-sm whitespace-pre-wrap break-words">{c.body}</p>
+                  <p className="mt-1 text-sm leading-relaxed break-words whitespace-pre-wrap">{c.body}</p>
                 </div>
               </li>
             ))}
-          </ul>
+          </ol>
         )}
         <CommentForm blockerId={blocker.id} />
       </section>

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { LogIn, TriangleAlert } from "lucide-react";
 import { auth, signIn } from "@/auth";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Wordmark } from "@/components/wordmark";
+import { SubmitButton } from "@/components/form-bits";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -24,33 +25,34 @@ export default async function SignInPage({
   const message = error ? (ERRORS[error] ?? "Sign-in failed. Please try again.") : null;
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-xl">Crew Hub</CardTitle>
-          <CardDescription>Daily standups and blockers for your cohort.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {message && (
-            <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">
-              {message}
-            </p>
-          )}
-          <form
-            action={async () => {
-              "use server";
-              await signIn("google", { redirectTo: "/today" });
-            }}
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-8 p-4">
+      <Wordmark className="text-lg" />
+      <div className="bg-card w-full max-w-sm space-y-6 rounded-xl border p-6 shadow-sm">
+        <div className="space-y-1.5 text-center">
+          <h1 className="text-lg font-semibold tracking-tight">Welcome back</h1>
+          <p className="text-muted-foreground text-sm">Daily standups and blockers for your cohort.</p>
+        </div>
+        {message && (
+          <p
+            role="alert"
+            className="border-destructive/30 bg-destructive/10 text-destructive flex gap-2 rounded-lg border p-3 text-sm"
           >
-            <Button type="submit" className="w-full">
-              Continue with Google
-            </Button>
-          </form>
-          {domain && (
-            <p className="text-muted-foreground text-center text-xs">Only @{domain} accounts can sign in.</p>
-          )}
-        </CardContent>
-      </Card>
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {message}
+          </p>
+        )}
+        <form
+          action={async () => {
+            "use server";
+            await signIn("google", { redirectTo: "/today" });
+          }}
+        >
+          <SubmitButton className="w-full" size="lg" pendingText="Redirecting…">
+            <LogIn aria-hidden /> Continue with Google
+          </SubmitButton>
+        </form>
+        {domain && <p className="type-meta text-center">Only @{domain} accounts can sign in.</p>}
+      </div>
     </main>
   );
 }

@@ -163,7 +163,7 @@ export async function listBlockers(filters: BlockerFilters & { page: number }) {
       createdAt: blockers.createdAt,
       resolvedAt: blockers.resolvedAt,
       author: { id: author.id, name: author.name, email: author.email, image: author.image, team: author.team },
-      claimer: { id: claimer.id, name: claimer.name, email: claimer.email },
+      claimer: { id: claimer.id, name: claimer.name, email: claimer.email, image: claimer.image },
     })
     .from(blockers)
     .innerJoin(author, eq(author.id, blockers.authorId))

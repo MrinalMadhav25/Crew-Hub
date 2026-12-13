@@ -1,36 +1,63 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
+import { SendHorizontal } from "lucide-react";
+import { toast } from "sonner";
 import { addComment } from "@/server/actions";
+import type { ActionResult } from "@/lib/validation";
 import { Textarea } from "@/components/ui/textarea";
-import { FormMessage, SubmitButton } from "@/components/form-bits";
+import { SubmitButton } from "@/components/form-bits";
 
+/** Sticky above the mobile tab bar; inline on larger screens. */
 export function CommentForm({ blockerId }: { blockerId: string }) {
-  const [state, formAction] = useActionState(addComment, null);
   const [body, setBody] = useState("");
-
-  useEffect(() => {
-    if (state?.ok) setBody("");
-  }, [state]);
+  const [, formAction] = useActionState(async (prev: ActionResult, fd: FormData) => {
+    const r = await addComment(prev, fd);
+    if (r?.ok) {
+      setBody("");
+      toast.success("Comment posted");
+    } else if (r) {
+      toast.error("Couldn't post your comment", { description: r.error });
+    }
+    return r;
+  }, null);
 
   return (
-    <form action={formAction} className="space-y-2">
+    <form
+      action={formAction}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          e.currentTarget.requestSubmit();
+        }
+      }}
+      className="bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] -mx-4 border-t px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:border-t-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none"
+    >
       <input type="hidden" name="blockerId" value={blockerId} />
-      <Textarea
-        name="body"
-        required
-        maxLength={2000}
-        rows={3}
-        placeholder="Add a comment…"
-        aria-label="Comment"
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-      />
-      <div className="flex items-center gap-3">
-        <SubmitButton size="sm" pendingText="Posting…">
+      <div className="flex items-end gap-2">
+        <Textarea
+          name="body"
+          required
+          maxLength={2000}
+          rows={1}
+          placeholder="Add a comment…"
+          aria-label="Add a comment"
+          className="max-h-40 min-h-9 resize-none sm:min-h-20"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+        />
+        <SubmitButton size="icon" pendingText="" aria-label="Post comment" disabled={!body.trim()} className="sm:hidden">
+          <SendHorizontal aria-hidden />
+        </SubmitButton>
+      </div>
+      <div className="mt-2 hidden items-center justify-between sm:flex">
+        <span className="type-meta">
+          <kbd className="bg-muted rounded border px-1 font-mono text-[0.625rem]">Ctrl</kbd> +{" "}
+          <kbd className="bg-muted rounded border px-1 font-mono text-[0.625rem]">Enter</kbd> to post
+        </span>
+        <SubmitButton size="sm" pendingText="Posting…" disabled={!body.trim()}>
           Comment
         </SubmitButton>
-        <FormMessage state={state} />
       </div>
     </form>
   );
