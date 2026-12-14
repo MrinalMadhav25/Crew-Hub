@@ -87,7 +87,7 @@ function Landing() {
             Daily standups and a blocker board for your crew
           </h1>
           <p className="text-muted-foreground max-w-xl text-base text-pretty sm:text-lg">
-            Crew Hub keeps interns and their mentors in sync without another meeting. Post async, see who&apos;s stuck, and
+            Crew Hub keeps members and their mentors in sync without another meeting. Post async, see who&apos;s stuck, and
             unblock each other.
           </p>
           <div className="flex flex-col gap-2 sm:flex-row">
