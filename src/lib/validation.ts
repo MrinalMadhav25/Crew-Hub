@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isOfferedTimeZone } from "@/lib/timezones";
 
 export const MAX_TAGS = 5;
 
@@ -64,14 +65,58 @@ export const resolveInput = z.object({
   resolution: text("Resolution note", 4000),
 });
 
-export const userAdminInput = z.object({
+export const crewIdSchema = z.uuid();
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+export const emailField = z
+  .string({ error: "Email is required" })
+  .trim()
+  .toLowerCase()
+  .min(1, "Email is required")
+  .max(254, "Email is too long")
+  .pipe(z.email("Enter a valid email address"));
+
+export const PASSWORD_MIN = 8;
+
+export const signUpInput = z.object({
+  name: text("Name", 80),
+  email: emailField,
+  password: z
+    .string({ error: "Password is required" })
+    .min(PASSWORD_MIN, `Password must be at least ${PASSWORD_MIN} characters`)
+    .max(128, "Password must be at most 128 characters"),
+});
+
+/** Sign-in only checks shape; every failure shows the same generic message. */
+export const signInInput = z.object({
+  email: emailField,
+  password: z.string().min(1).max(128),
+});
+
+// ---------------------------------------------------------------------------
+// Crews
+// ---------------------------------------------------------------------------
+
+export const crewRoleSchema = z.enum(["owner", "mentor", "member"], { error: "Pick a valid role" });
+
+export const crewInput = z.object({
+  name: text("Crew name", 60),
+  timezone: z.string().refine(isOfferedTimeZone, "Pick a timezone from the list"),
+});
+
+export const teamField = z
+  .string()
+  .trim()
+  .max(40, "Team name must be at most 40 characters")
+  .transform((t) => (t === "" ? null : t));
+
+export const memberUpdateInput = z.object({
   userId: uuidSchema,
-  role: z.enum(["intern", "mentor", "admin"], { error: "Pick a valid role" }),
-  team: z
-    .string()
-    .trim()
-    .max(40, "Team name must be at most 40 characters")
-    .transform((t) => (t === "" ? null : t)),
+  role: crewRoleSchema,
+  team: teamField,
 });
 
 /** First validation message, for showing next to a form. */

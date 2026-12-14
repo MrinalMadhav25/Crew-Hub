@@ -44,3 +44,25 @@ export function pageParam(value: string | string[] | undefined): number {
   const n = Number.parseInt(param(value) ?? "1", 10);
   return Number.isFinite(n) && n >= 1 ? Math.min(n, 10_000) : 1;
 }
+
+/** "/c/<id>/feed" style links inside a crew. */
+export function crewPath(crewId: string, path = "today"): string {
+  return `/c/${crewId}/${path.replace(/^\//, "")}`;
+}
+
+/**
+ * A post-sign-in destination that can only point inside this app: it must be a
+ * relative path ("/join/ABCD2345"), never "//evil.com" or "https://…".
+ */
+export function safeRedirectPath(value: unknown, fallback = "/"): string {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+    return fallback;
+  }
+  return value;
+}
+
+/** Cookie holding the last opened crew id (a hint for "/", re-checked against membership). */
+export const LAST_CREW_COOKIE = "crewhub-last-crew";
+
+/** Request header set by proxy.ts with the crew page's path, for the sign-in redirect. */
+export const PATH_HEADER = "x-crewhub-path";

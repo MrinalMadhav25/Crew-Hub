@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CircleCheckBig, Clock, Hand, Inbox, Search, SearchX, X } from "lucide-react";
 import { blockerStatus, type BlockerStatus } from "@/db/schema";
-import { requireUser } from "@/lib/session";
+import { requireMembership } from "@/lib/session";
 import { formatAge } from "@/lib/dates";
-import { buildQuery, cn, pageParam, param, paramList } from "@/lib/utils";
+import { buildQuery, cn, crewPath, pageParam, param, paramList } from "@/lib/utils";
 import { countBlockersByStatus, listBlockers, listTeams, popularTags } from "@/server/queries";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,9 +44,17 @@ function requestTime() {
   return Date.now();
 }
 
-export default async function BlockersPage({ searchParams }: { searchParams: SearchParams }) {
-  await requireUser();
+export default async function BlockersPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ crewId: string }>;
+  searchParams: SearchParams;
+}) {
+  const { crewId } = await params;
+  const { crew } = await requireMembership(crewId);
   const sp = await searchParams;
+  const boardPath = crewPath(crew.id, "blockers");
 
   const rawStatus = param(sp.status);
   const status: BlockerStatus = (blockerStatus.enumValues as readonly string[]).includes(rawStatus ?? "")
@@ -58,15 +66,15 @@ export default async function BlockersPage({ searchParams }: { searchParams: Sea
   const page = pageParam(sp.page);
 
   const [teams, chips, counts, list] = await Promise.all([
-    listTeams(),
-    popularTags(),
-    countBlockersByStatus({ team, tags, q }),
-    listBlockers({ status, team, tags, q, page }),
+    listTeams(crew.id),
+    popularTags(crew.id),
+    countBlockersByStatus({ crewId: crew.id, team, tags, q }),
+    listBlockers({ crewId: crew.id, status, team, tags, q, page }),
   ]);
 
   const now = requestTime();
   const filters = { status: status === "open" ? undefined : status, team, q, tag: tags };
-  const href = (overrides: Partial<typeof filters>) => `/blockers${buildQuery({ ...filters, ...overrides })}`;
+  const href = (overrides: Partial<typeof filters>) => `${boardPath}${buildQuery({ ...filters, ...overrides })}`;
   const toggleTag = (tag: string) =>
     href({ tag: tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag] });
   const chipTags = [...new Set([...tags, ...chips])];
@@ -111,7 +119,7 @@ export default async function BlockersPage({ searchParams }: { searchParams: Sea
 
           {/* Toolbar: search, team, tags */}
           <div className="bg-card rounded-lg border shadow-xs">
-            <FilterForm action="/blockers" className="flex flex-col gap-2 p-2 sm:flex-row" aria-label="Blocker filters">
+            <FilterForm action={boardPath} className="flex flex-col gap-2 p-2 sm:flex-row" aria-label="Blocker filters">
               {filters.status && <input type="hidden" name="status" value={filters.status} />}
               {tags.map((t) => (
                 <input key={t} type="hidden" name="tag" value={t} />
@@ -210,7 +218,7 @@ export default async function BlockersPage({ searchParams }: { searchParams: Sea
                 description={empty.description}
                 action={
                   <Button asChild variant="outline" size="sm">
-                    <Link href="/today">Go to today&apos;s standup</Link>
+                    <Link href={crewPath(crew.id, "today")}>Go to today&apos;s standup</Link>
                   </Button>
                 }
               />
@@ -240,7 +248,7 @@ export default async function BlockersPage({ searchParams }: { searchParams: Sea
                         )}
                       </div>
                       <h2 className="text-sm font-medium break-words">
-                        <Link href={`/blockers/${b.id}`} className="outline-none after:absolute after:inset-0">
+                        <Link href={crewPath(crew.id, `blockers/${b.id}`)} className="outline-none after:absolute after:inset-0">
                           {b.title}
                         </Link>
                       </h2>
@@ -279,7 +287,7 @@ export default async function BlockersPage({ searchParams }: { searchParams: Sea
             </ul>
           )}
 
-          <Pagination path="/blockers" params={filters} page={page} hasNext={list.hasNext} />
+          <Pagination path={boardPath} params={filters} page={page} hasNext={list.hasNext} />
         </PendingRegion>
       </div>
     </PendingNavProvider>

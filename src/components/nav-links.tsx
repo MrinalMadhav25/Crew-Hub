@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CircleAlert, Newspaper, SquarePen } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, crewPath } from "@/lib/utils";
 
 const LINKS = [
-  { href: "/today", label: "Today", icon: SquarePen },
-  { href: "/feed", label: "Feed", icon: Newspaper },
-  { href: "/blockers", label: "Blockers", icon: CircleAlert },
+  { path: "today", label: "Today", icon: SquarePen },
+  { path: "feed", label: "Feed", icon: Newspaper },
+  { path: "blockers", label: "Blockers", icon: CircleAlert },
 ] as const;
+
+const linksFor = (crewId: string) => LINKS.map((l) => ({ ...l, href: crewPath(crewId, l.path) }));
 
 function useIsActive() {
   const pathname = usePathname();
@@ -17,11 +19,11 @@ function useIsActive() {
 }
 
 /** Inline links in the top bar (sm and up). */
-export function NavLinks() {
+export function NavLinks({ crewId }: { crewId: string }) {
   const isActive = useIsActive();
   return (
     <nav aria-label="Main" className="hidden items-center gap-1 sm:flex">
-      {LINKS.map(({ href, label }) => {
+      {linksFor(crewId).map(({ href, label }) => {
         const active = isActive(href);
         return (
           <Link
@@ -42,7 +44,7 @@ export function NavLinks() {
 }
 
 /** Fixed bottom tab bar on small screens. */
-export function MobileTabBar() {
+export function MobileTabBar({ crewId }: { crewId: string }) {
   const isActive = useIsActive();
   return (
     <nav
@@ -50,7 +52,7 @@ export function MobileTabBar() {
       className="bg-background/90 supports-[backdrop-filter]:bg-background/75 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
     >
       <ul className="grid h-16 grid-cols-3">
-        {LINKS.map(({ href, label, icon: Icon }) => {
+        {linksFor(crewId).map(({ href, label, icon: Icon }) => {
           const active = isActive(href);
           return (
             <li key={href}>

@@ -19,7 +19,7 @@ export function ErrorView({ error, retry }: { error: unknown; retry: () => void 
       </div>
       <h1 className="type-page-title">Something went wrong</h1>
       <p className="text-muted-foreground mt-2 text-sm">
-        That didn&apos;t load. It&apos;s probably temporary. Try again, or head back to today.
+        That didn&apos;t load. It&apos;s probably temporary. Try again, or head back home.
       </p>
       {digest && <p className="type-meta mt-2 font-mono">Ref: {digest}</p>}
       <div className="mt-6 flex gap-2">
@@ -27,7 +27,7 @@ export function ErrorView({ error, retry }: { error: unknown; retry: () => void 
           <RotateCw aria-hidden /> Try again
         </Button>
         <Button asChild variant="outline">
-          <Link href="/today">Go to Today</Link>
+          <Link href="/">Go home</Link>
         </Button>
       </div>
     </div>

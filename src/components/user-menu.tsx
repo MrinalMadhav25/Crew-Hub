@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { LogOut, Monitor, Moon, Sun, Users } from "lucide-react";
+import { LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import type { User } from "@/db/schema";
 import {
@@ -16,7 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "@/components/user-avatar";
 
-type MenuUser = Pick<User, "name" | "email" | "image" | "role" | "team">;
+type MenuUser = Pick<User, "name" | "email" | "image">;
 
 export function UserMenu({ user, signOutAction }: { user: MenuUser; signOutAction: () => Promise<void> }) {
   const { theme, setTheme } = useTheme();
@@ -33,10 +32,6 @@ export function UserMenu({ user, signOutAction }: { user: MenuUser; signOutActio
         <DropdownMenuLabel className="space-y-0.5 font-normal">
           <div className="truncate text-sm font-medium">{user.name ?? user.email}</div>
           <div className="type-meta truncate">{user.email}</div>
-          <div className="type-meta capitalize">
-            {user.role}
-            {user.team ? ` · ${user.team}` : ""}
-          </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="type-label py-1">Theme</DropdownMenuLabel>
@@ -52,13 +47,6 @@ export function UserMenu({ user, signOutAction }: { user: MenuUser; signOutActio
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        {user.role === "admin" && (
-          <DropdownMenuItem asChild>
-            <Link href="/admin">
-              <Users /> People
-            </Link>
-          </DropdownMenuItem>
-        )}
         <form action={signOutAction}>
           <DropdownMenuItem asChild>
             <button type="submit" className="w-full">

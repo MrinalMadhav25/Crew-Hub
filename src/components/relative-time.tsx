@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { formatFullDateTime, formatRelative } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { Hint } from "@/components/hint";
+import { useCrewTimeZone } from "@/components/crew-context";
 
 // One shared ticker for every <RelativeTime> on the page, updated each minute.
 const MINUTE = 60_000;
@@ -31,14 +32,15 @@ function subscribe(listener: () => void) {
 const getSnapshot = () => nowMinute;
 
 /**
- * "3h ago", with the full IST timestamp in a tooltip on hover, keyboard focus
+ * "3h ago", with the full timestamp (in the crew's timezone) in a tooltip on hover, keyboard focus
  * or tap. Don't place it inside a link (see <Hint>).
  */
 export function RelativeTime({ date, className }: { date: Date | string; className?: string }) {
   const now = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const timeZone = useCrewTimeZone();
   const d = typeof date === "string" ? new Date(date) : date;
   return (
-    <Hint content={formatFullDateTime(d)}>
+    <Hint content={formatFullDateTime(d, timeZone)}>
       <time
         dateTime={d.toISOString()}
         tabIndex={0}
@@ -48,7 +50,7 @@ export function RelativeTime({ date, className }: { date: Date | string; classNa
         )}
         suppressHydrationWarning
       >
-        {formatRelative(d, now)}
+        {formatRelative(d, now, timeZone)}
       </time>
     </Hint>
   );

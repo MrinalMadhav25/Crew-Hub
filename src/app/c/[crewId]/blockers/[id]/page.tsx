@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CircleCheckBig, Clock, MessageSquare } from "lucide-react";
-import { requireUser } from "@/lib/session";
+import { requireMembership } from "@/lib/session";
+import { crewPath } from "@/lib/utils";
 import { formatAge, formatDay } from "@/lib/dates";
 import { canClaim, canResolve, canUnclaim } from "@/lib/permissions";
 import { uuidSchema } from "@/lib/validation";
@@ -21,12 +22,12 @@ function requestTime() {
   return Date.now();
 }
 
-export default async function BlockerPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
-  const { id } = await params;
+export default async function BlockerPage({ params }: { params: Promise<{ crewId: string; id: string }> }) {
+  const { crewId, id } = await params;
+  const { user, crew, role } = await requireMembership(crewId);
   if (!uuidSchema.safeParse(id).success) notFound();
 
-  const [row, thread] = await Promise.all([getBlocker(id), listComments(id)]);
+  const [row, thread] = await Promise.all([getBlocker(crew.id, id), listComments(crew.id, id)]);
   if (!row) notFound();
   const { blocker, author, claimer, standupDate } = row;
 
@@ -37,7 +38,7 @@ export default async function BlockerPage({ params }: { params: Promise<{ id: st
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Link
-        href="/blockers"
+        href={crewPath(crew.id, "blockers")}
         className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm transition-colors"
       >
         <ArrowLeft className="size-4" aria-hidden /> All blockers
@@ -59,9 +60,9 @@ export default async function BlockerPage({ params }: { params: Promise<{ id: st
           </div>
           <BlockerActions
             blockerId={blocker.id}
-            canClaim={canClaim(user, blocker)}
-            canUnclaim={canUnclaim(user, blocker)}
-            canResolve={canResolve(user, blocker)}
+            canClaim={canClaim(blocker)}
+            canUnclaim={canUnclaim(user.id, blocker)}
+            canResolve={canResolve(user.id, role, blocker)}
           />
         </div>
 
@@ -75,7 +76,7 @@ export default async function BlockerPage({ params }: { params: Promise<{ id: st
             Opened <RelativeTime date={blocker.createdAt} />
           </span>
           {standupDate && (
-            <Link href={`/feed?date=${standupDate}`} className="underline-offset-4 hover:underline">
+            <Link href={`${crewPath(crew.id, "feed")}?date=${standupDate}`} className="underline-offset-4 hover:underline">
               From standup on {formatDay(standupDate)}
             </Link>
           )}
@@ -122,7 +123,7 @@ export default async function BlockerPage({ params }: { params: Promise<{ id: st
           <div className="mt-4 flex flex-wrap gap-1.5">
             {blocker.tags.map((t) => (
               <Badge key={t} variant="secondary" asChild>
-                <Link href={`/blockers?tag=${encodeURIComponent(t)}`}>#{t}</Link>
+                <Link href={`${crewPath(crew.id, "blockers")}?tag=${encodeURIComponent(t)}`}>#{t}</Link>
               </Badge>
             ))}
           </div>

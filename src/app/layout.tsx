@@ -8,7 +8,7 @@ const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono"
 
 export const metadata: Metadata = {
   title: { default: "Crew Hub", template: "%s · Crew Hub" },
-  description: "Async daily standups and a blocker board for intern cohorts.",
+  description: "Async daily standups and a blocker board for teams and intern cohorts.",
 };
 
 export const viewport: Viewport = {

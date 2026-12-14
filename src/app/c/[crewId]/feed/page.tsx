@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Coffee, Newspaper } from "lucide-react";
-import { requireUser } from "@/lib/session";
-import { addDays, formatDay, isValidDateString, isWeekend, istToday } from "@/lib/dates";
-import { buildQuery, cn, pageParam, param } from "@/lib/utils";
+import { requireMembership } from "@/lib/session";
+import { addDays, formatDay, isValidDateString, isWeekend, timeZoneLabel, todayIn } from "@/lib/dates";
+import { buildQuery, cn, crewPath, pageParam, param } from "@/lib/utils";
 import { getFeed, getNotPosted, listTeams } from "@/server/queries";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,11 +23,19 @@ export const metadata: Metadata = { title: "Feed" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-export default async function FeedPage({ searchParams }: { searchParams: SearchParams }) {
-  await requireUser();
+export default async function FeedPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ crewId: string }>;
+  searchParams: SearchParams;
+}) {
+  const { crewId } = await params;
+  const { crew } = await requireMembership(crewId);
   const sp = await searchParams;
+  const feedPath = crewPath(crew.id, "feed");
 
-  const today = istToday();
+  const today = todayIn(crew.timezone);
   const rawDate = param(sp.date);
   const date = isValidDateString(rawDate) && rawDate <= today ? rawDate : today;
   const team = param(sp.team) || undefined;
@@ -35,15 +43,15 @@ export default async function FeedPage({ searchParams }: { searchParams: SearchP
   const npage = pageParam(sp.npage);
 
   const [teams, feed, notPosted] = await Promise.all([
-    listTeams(),
-    getFeed({ date, team, page }),
-    getNotPosted({ date, team, page: npage }),
+    listTeams(crew.id),
+    getFeed({ crewId: crew.id, date, team, page }),
+    getNotPosted({ crewId: crew.id, date, team, page: npage }),
   ]);
 
   const isToday = date === today;
   const weekend = isWeekend(date);
   const base = { date: isToday ? undefined : date, team };
-  const dayHref = (d: string) => `/feed${buildQuery({ date: d === today ? undefined : d, team })}`;
+  const dayHref = (d: string) => `${feedPath}${buildQuery({ date: d === today ? undefined : d, team })}`;
 
   return (
     <PendingNavProvider>
@@ -53,14 +61,14 @@ export default async function FeedPage({ searchParams }: { searchParams: SearchP
           description={
             <>
               {formatDay(date)}
-              {isToday && <span className="type-meta"> · today, IST</span>}
+              {isToday && <span className="type-meta"> · today, {timeZoneLabel(crew.timezone)}</span>}
             </>
           }
         />
 
         {/* Toolbar: day navigation + team filter */}
         <FilterForm
-          action="/feed"
+          action={feedPath}
           className="bg-card flex flex-wrap items-center gap-2 rounded-lg border p-2 shadow-xs"
           aria-label="Feed filters"
         >
@@ -145,7 +153,7 @@ export default async function FeedPage({ searchParams }: { searchParams: SearchP
                   ) : (
                     <>
                       <span className="font-medium">{notPosted.total} not posted yet</span>
-                      <span className="type-meta hidden sm:inline"> · interns without a standup</span>
+                      <span className="type-meta hidden sm:inline"> · members without a standup</span>
                     </>
                   )}
                 </span>
@@ -165,7 +173,7 @@ export default async function FeedPage({ searchParams }: { searchParams: SearchP
                   ))}
                 </ul>
                 <Pagination
-                  path="/feed"
+                  path={feedPath}
                   params={{ ...base, page: page > 1 ? page : undefined }}
                   page={npage}
                   hasNext={notPosted.hasNext}
@@ -186,7 +194,7 @@ export default async function FeedPage({ searchParams }: { searchParams: SearchP
                 description={isToday ? "Be the first. It takes a minute." : "Nobody posted on this day."}
                 action={
                   <Button asChild size="sm">
-                    <Link href="/today">{isToday ? "Post your standup" : "Go to today"}</Link>
+                    <Link href={crewPath(crew.id, "today")}>{isToday ? "Post your standup" : "Go to today"}</Link>
                   </Button>
                 }
               />
@@ -225,7 +233,7 @@ export default async function FeedPage({ searchParams }: { searchParams: SearchP
                         {s.blockers.map((b) => (
                           <Link
                             key={b.id}
-                            href={`/blockers/${b.id}`}
+                            href={crewPath(crew.id, `blockers/${b.id}`)}
                             className="hover:bg-accent flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors"
                           >
                             <CircleAlert className="text-muted-foreground size-4 shrink-0" aria-hidden />
@@ -243,7 +251,7 @@ export default async function FeedPage({ searchParams }: { searchParams: SearchP
           )}
 
           <Pagination
-            path="/feed"
+            path={feedPath}
             params={{ ...base, npage: npage > 1 ? npage : undefined }}
             page={page}
             hasNext={feed.hasNext}

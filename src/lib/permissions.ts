@@ -1,20 +1,24 @@
-import type { Blocker, User } from "@/db/schema";
+import type { Blocker, CrewRole } from "@/db/schema";
 
 /**
- * Permission rules for blocker actions. The UI uses these to decide which
- * buttons to show; the server actions enforce the same rules inside the SQL
- * WHERE clause so they hold even under concurrent requests.
+ * Per-crew permission rules. The UI uses these to decide which buttons to show;
+ * the server actions enforce the same rules (inside the SQL WHERE clause where
+ * it matters) so they hold even under concurrent requests.
  */
 type BlockerRef = Pick<Blocker, "status" | "authorId" | "claimedById">;
-type Actor = Pick<User, "id" | "role">;
 
-export const isStaff = (user: Actor) => user.role === "mentor" || user.role === "admin";
+/** Mentors and owners can resolve any blocker in their crew. */
+export const isCrewStaff = (role: CrewRole) => role === "mentor" || role === "owner";
 
-export const canClaim = (_user: Actor, b: BlockerRef) => b.status === "open";
+/** Crew settings: owners edit; mentors can read the members list; members get a 404. */
+export const canManageCrew = (role: CrewRole) => role === "owner";
+export const canViewMembers = (role: CrewRole) => role === "owner" || role === "mentor";
 
-export const canUnclaim = (user: Actor, b: BlockerRef) =>
-  b.status === "claimed" && b.claimedById === user.id;
+/** Any member can claim an open blocker. */
+export const canClaim = (b: BlockerRef) => b.status === "open";
 
-export const canResolve = (user: Actor, b: BlockerRef) =>
-  b.status !== "resolved" &&
-  (b.authorId === user.id || b.claimedById === user.id || isStaff(user));
+export const canUnclaim = (userId: string, b: BlockerRef) => b.status === "claimed" && b.claimedById === userId;
+
+/** Author, claimer, mentor or owner. */
+export const canResolve = (userId: string, role: CrewRole, b: BlockerRef) =>
+  b.status !== "resolved" && (b.authorId === userId || b.claimedById === userId || isCrewStaff(role));

@@ -1,33 +1,38 @@
 /**
- * Seeds ~10 fake users across 3 teams, the last 5 days of standups (IST) and
- * blockers in every status with a few comments.
+ * Seeds a "Seed Crew" (join code SEED-CREW) with ~10 fake people across 3 teams,
+ * the last 5 days of standups (in the crew's timezone) and blockers in every
+ * status with a few comments. Join it from your own account with the code.
  *
- * Idempotent: seed users are recognisable by their "<name>.seed@<domain>"
- * email and are deleted (cascading to their content) before re-seeding.
- * Real users and their data are never touched.
+ * Idempotent: the seed crew is found by its join code and seed users by their
+ * "<name>.seed@example.com" email; both are deleted (cascading to their content)
+ * before re-seeding. Real users, other crews and their data are never touched.
+ * Seed users sign in with the password "seed-pass-2026".
  *
  *   npm run db:seed
  */
 import "./load-env";
-import { like, sql } from "drizzle-orm";
-import { addDays, istToday } from "@/lib/dates";
+import { eq, like, sql } from "drizzle-orm";
+import { hash } from "@node-rs/argon2";
+import { addDays, DEFAULT_TIME_ZONE, todayIn } from "@/lib/dates";
 import { db } from "./index";
-import { blockers, comments, standups, users, type BlockerStatus } from "./schema";
+import { blockers, comments, crewMembers, crews, standups, users, type BlockerStatus, type CrewRole } from "./schema";
 
-const domain = (process.env.ALLOWED_EMAIL_DOMAIN ?? "example.com").trim().replace(/^@/, "");
+const SEED_CODE = "SEEDCREW"; // shown as SEED-CREW
+const SEED_PASSWORD = "seed-pass-2026";
+const TIME_ZONE = DEFAULT_TIME_ZONE;
 
-const PEOPLE = [
-  { name: "Aarav Sharma", team: "Platform", role: "intern" },
-  { name: "Diya Patel", team: "Platform", role: "intern" },
-  { name: "Kabir Mehta", team: "Platform", role: "intern" },
-  { name: "Ananya Iyer", team: "Data", role: "intern" },
-  { name: "Rohan Gupta", team: "Data", role: "intern" },
-  { name: "Meera Nair", team: "Data", role: "intern" },
-  { name: "Ishaan Reddy", team: "Design", role: "intern" },
-  { name: "Sara Khan", team: "Design", role: "intern" },
-  { name: "Vikram Joshi", team: "Design", role: "intern" },
-  { name: "Priya Desai", team: "Platform", role: "mentor" },
-] as const;
+const PEOPLE: { name: string; team: string; role: CrewRole }[] = [
+  { name: "Aarav Sharma", team: "Platform", role: "member" },
+  { name: "Diya Patel", team: "Platform", role: "member" },
+  { name: "Kabir Mehta", team: "Platform", role: "member" },
+  { name: "Ananya Iyer", team: "Data", role: "member" },
+  { name: "Rohan Gupta", team: "Data", role: "member" },
+  { name: "Meera Nair", team: "Data", role: "member" },
+  { name: "Ishaan Reddy", team: "Design", role: "member" },
+  { name: "Sara Khan", team: "Design", role: "member" },
+  { name: "Vikram Joshi", team: "Design", role: "member" },
+  { name: "Priya Desai", team: "Platform", role: "owner" },
+];
 
 const WORK = [
   ["Set up the local dev environment", "Pick up my first ticket on the onboarding board"],
@@ -133,40 +138,53 @@ const BLOCKERS: {
 const DAYS = 5;
 
 async function main() {
-  const today = istToday();
-  console.log(`Seeding for domain @${domain}, days ending ${today} (IST)`);
+  const today = todayIn(TIME_ZONE);
+  const [{ branch }] = await db.execute<{ branch: string | null }>(
+    sql`select current_setting('neon.branch_id', true) as branch`,
+  );
+  console.log(`Database host: ${new URL(process.env.DATABASE_URL!).hostname}${branch ? ` (Neon branch ${branch})` : ""}`);
+  console.log(`Seeding "Seed Crew", days ending ${today} (${TIME_ZONE})`);
+
+  const passwordHash = await hash(SEED_PASSWORD);
 
   await db.transaction(async (tx) => {
-    const removed = await tx.delete(users).where(like(users.email, "%.seed@%")).returning({ id: users.id });
-    if (removed.length) console.log(`Removed ${removed.length} previous seed users`);
+    const oldCrews = await tx.delete(crews).where(eq(crews.joinCode, SEED_CODE)).returning({ id: crews.id });
+    const removed = await tx.delete(users).where(like(users.email, "%.seed@example.com")).returning({ id: users.id });
+    if (oldCrews.length || removed.length) console.log(`Removed the previous seed crew and ${removed.length} seed users`);
 
     const inserted = await tx
       .insert(users)
       .values(
         PEOPLE.map((p) => ({
           name: p.name,
-          email: `${p.name.split(" ")[0].toLowerCase()}.seed@${domain}`,
-          team: p.team,
-          role: p.role,
-          // Deterministic avatar placeholder; works offline-safe via fallback initials too.
+          email: `${p.name.split(" ")[0].toLowerCase()}.seed@example.com`,
           image: null,
+          passwordHash,
         })),
       )
       .returning({ id: users.id });
     const ids = inserted.map((u) => u.id);
 
-    // Standups: interns only, last DAYS days, with a few gaps (today has the most gaps).
+    const [crew] = await tx
+      .insert(crews)
+      .values({ name: "Seed Crew", joinCode: SEED_CODE, timezone: TIME_ZONE, createdBy: ids[PEOPLE.length - 1] })
+      .returning({ id: crews.id });
+    await tx
+      .insert(crewMembers)
+      .values(PEOPLE.map((p, i) => ({ crewId: crew.id, userId: ids[i], role: p.role, team: p.team })));
+
+    // Standups: members only, last DAYS days, with a few gaps (today has the most gaps).
     const standupRows: (typeof standups.$inferInsert)[] = [];
     for (let d = 0; d < DAYS; d++) {
       const date = addDays(today, -d);
       PEOPLE.forEach((p, i) => {
-        if (p.role !== "intern") return;
+        if (p.role !== "member") return;
         const skip = d === 0 ? i % 3 === 0 : (i + d) % 5 === 0;
         if (skip) return;
         const [yesterday, todayText] = WORK[(i + d) % WORK.length];
         const at = new Date(`${date}T04:00:00Z`); // ~09:30 IST
         at.setUTCMinutes(at.getUTCMinutes() + i * 7);
-        standupRows.push({ userId: ids[i], date, yesterday, today: todayText, createdAt: at, updatedAt: at });
+        standupRows.push({ crewId: crew.id, userId: ids[i], date, yesterday, today: todayText, createdAt: at, updatedAt: at });
       });
     }
     const createdStandups = await tx
@@ -183,6 +201,7 @@ async function main() {
       const [row] = await tx
         .insert(blockers)
         .values({
+          crewId: crew.id,
           authorId: ids[b.author],
           standupId: standupFor(ids[b.author], date),
           title: b.title,
@@ -211,6 +230,7 @@ async function main() {
     console.log(
       `Inserted ${ids.length} users, ${createdStandups.length} standups, ${BLOCKERS.length} blockers`,
     );
+    console.log(`Join it with the code SEED-CREW, or sign in as e.g. aarav.seed@example.com / ${SEED_PASSWORD}`);
   });
 
   const [{ n }] = await db.execute<{ n: number }>(sql`select count(*)::int as n from ${users}`);

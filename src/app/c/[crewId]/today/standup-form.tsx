@@ -8,7 +8,7 @@ import type { BlockerStatus } from "@/db/schema";
 import { saveStandup } from "@/server/actions";
 import type { SaveStandupResult } from "@/lib/validation";
 import { formatDayShort } from "@/lib/dates";
-import { cn } from "@/lib/utils";
+import { cn, crewPath } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -26,18 +26,20 @@ type Values = {
 };
 
 export function StandupForm({
+  crewId,
   initial,
   isUpdate,
   linkedBlocker,
 }: {
+  crewId: string;
   initial: Values;
   isUpdate: boolean;
   linkedBlocker: { id: string; title: string; status: BlockerStatus } | null;
 }) {
   // Controlled fields so values survive React's automatic form reset after an action.
   const [values, setValues] = useState(initial);
-  // Label of the IST day the server actually saved under (not the day the page was rendered),
-  // so a save that lands just after midnight IST says the new day.
+  // Label of the crew-timezone day the server actually saved under (not the day the page was rendered),
+  // so a save that lands just after midnight there says the new day.
   const [savedFor, setSavedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,6 +80,7 @@ export function StandupForm({
       }}
       className="bg-card space-y-6 rounded-xl border p-4 shadow-xs sm:p-6"
     >
+      <input type="hidden" name="crewId" value={crewId} />
       <div className="space-y-2">
         <Label htmlFor="yesterday">What did you do yesterday?</Label>
         <Textarea
@@ -196,7 +199,7 @@ export function StandupForm({
           <p className="min-w-0">
             Your blocker <span className="font-medium break-words">“{unresolvedLinked.title}”</span> stays on the board
             until it&apos;s resolved.{" "}
-            <Link href={`/blockers/${unresolvedLinked.id}`} className="text-foreground inline-flex items-center gap-0.5 font-medium underline-offset-4 hover:underline">
+            <Link href={crewPath(crewId, `blockers/${unresolvedLinked.id}`)} className="text-foreground inline-flex items-center gap-0.5 font-medium underline-offset-4 hover:underline">
               View blocker <ArrowUpRight className="size-3.5" aria-hidden />
             </Link>
           </p>
@@ -206,7 +209,7 @@ export function StandupForm({
       {linkedBlocker?.status === "resolved" && (
         <p className="type-meta flex flex-wrap items-center gap-2">
           Today&apos;s blocker <StatusBadge status="resolved" />
-          <Link href={`/blockers/${linkedBlocker.id}`} className="text-foreground underline-offset-4 hover:underline">
+          <Link href={crewPath(crewId, `blockers/${linkedBlocker.id}`)} className="text-foreground underline-offset-4 hover:underline">
             View
           </Link>
         </p>

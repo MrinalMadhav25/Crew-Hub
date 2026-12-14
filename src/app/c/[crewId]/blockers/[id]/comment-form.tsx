@@ -7,10 +7,12 @@ import { addComment } from "@/server/actions";
 import type { ActionResult } from "@/lib/validation";
 import { Textarea } from "@/components/ui/textarea";
 import { SubmitButton } from "@/components/form-bits";
+import { useCrew } from "@/components/crew-context";
 
 /** Sticky above the mobile tab bar; inline on larger screens. */
 export function CommentForm({ blockerId }: { blockerId: string }) {
   const [body, setBody] = useState("");
+  const crewId = useCrew()?.crewId ?? "";
   const [, formAction] = useActionState(async (prev: ActionResult, fd: FormData) => {
     const r = await addComment(prev, fd);
     if (r?.ok) {
@@ -33,6 +35,7 @@ export function CommentForm({ blockerId }: { blockerId: string }) {
       }}
       className="bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] -mx-4 border-t px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:border-t-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none"
     >
+      <input type="hidden" name="crewId" value={crewId} />
       <input type="hidden" name="blockerId" value={blockerId} />
       <div className="flex items-end gap-2">
         <Textarea

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SubmitButton } from "@/components/form-bits";
+import { useCrew } from "@/components/crew-context";
 
 function notify(result: ActionResult, failTitle: string) {
   if (!result) return;
@@ -46,6 +47,7 @@ export function BlockerActions({
   canResolve: boolean;
 }) {
   const router = useRouter();
+  const crewId = useCrew()?.crewId ?? "";
   // After any claim/unclaim result, success or failure, re-fetch the route so the
   // status, claimer and buttons match the database. This covers pages that were out
   // of date when clicked: someone else claimed first, another tab changed it, or
@@ -88,6 +90,7 @@ export function BlockerActions({
     <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
       {canUnclaim && (
         <form action={unclaimAction}>
+          <input type="hidden" name="crewId" value={crewId} />
           <input type="hidden" name="blockerId" value={blockerId} />
           <SubmitButton variant="outline" pendingText="Unclaiming…" className="w-full sm:w-auto">
             <Undo2 aria-hidden /> Unclaim
@@ -114,7 +117,8 @@ export function BlockerActions({
                 <DialogTitle>Resolve blocker</DialogTitle>
                 <DialogDescription>Write down the fix so the next person who hits this can find it.</DialogDescription>
               </DialogHeader>
-              <input type="hidden" name="blockerId" value={blockerId} />
+              <input type="hidden" name="crewId" value={crewId} />
+          <input type="hidden" name="blockerId" value={blockerId} />
               <div className="space-y-2">
                 <Label htmlFor="resolution">Resolution note</Label>
                 <Textarea
@@ -152,6 +156,7 @@ export function BlockerActions({
 
       {canClaim && (
         <form action={claimAction} className="sm:order-last">
+          <input type="hidden" name="crewId" value={crewId} />
           <input type="hidden" name="blockerId" value={blockerId} />
           <SubmitButton pendingText="Claiming…" className="w-full sm:w-auto">
             <Hand aria-hidden /> Claim

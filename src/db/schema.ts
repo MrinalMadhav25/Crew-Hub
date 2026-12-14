@@ -1,35 +1,65 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   date,
   index,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
-export const userRole = pgEnum("user_role", ["intern", "mentor", "admin"]);
+export const crewRole = pgEnum("crew_role", ["owner", "mentor", "member"]);
 export const blockerStatus = pgEnum("blocker_status", ["open", "claimed", "resolved"]);
 
-export type UserRole = (typeof userRole.enumValues)[number];
+export type CrewRole = (typeof crewRole.enumValues)[number];
 export type BlockerStatus = (typeof blockerStatus.enumValues)[number];
 
-export const users = pgTable(
-  "users",
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  // Always stored lowercased and trimmed.
+  email: text("email").notNull().unique(),
+  name: text("name"),
+  image: text("image"),
+  // null = Google-only account. Accounts are never linked across sign-in methods.
+  passwordHash: text("password_hash"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const crews = pgTable("crews", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  // Stored normalised: 8 uppercase characters, no dash. Shown as XXXX-XXXX.
+  joinCode: text("join_code").notNull().unique(),
+  joinEnabled: boolean("join_enabled").notNull().default(true),
+  // IANA zone; "today" and weekends are computed in it.
+  timezone: text("timezone").notNull().default("Asia/Kolkata"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const crewMembers = pgTable(
+  "crew_members",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    email: text("email").notNull().unique(),
-    name: text("name"),
-    image: text("image"),
-    role: userRole("role").notNull().default("intern"),
+    crewId: uuid("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: crewRole("role").notNull().default("member"),
     team: text("team"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    // Team filter on feed / blockers and the distinct-teams dropdown.
-    index("users_team_idx").on(t.team),
+    primaryKey({ columns: [t.crewId, t.userId] }),
+    // "My crews": the switcher and the "/" redirect.
+    index("crew_members_user_id_idx").on(t.userId),
+    // Team filter and the team list per crew.
+    index("crew_members_crew_id_team_idx").on(t.crewId, t.team),
   ],
 );
 
@@ -37,10 +67,13 @@ export const standups = pgTable(
   "standups",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    crewId: uuid("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    // Calendar day in Asia/Kolkata, stored as a plain DATE ("YYYY-MM-DD").
+    // Calendar day in the crew's timezone, stored as a plain DATE ("YYYY-MM-DD").
     date: date("date", { mode: "string" }).notNull(),
     yesterday: text("yesterday").notNull(),
     today: text("today").notNull(),
@@ -48,10 +81,9 @@ export const standups = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    // Also serves "does user X have a standup on day D" lookups.
-    unique("standups_user_id_date_unique").on(t.userId, t.date),
-    // Feed: all standups for a given day.
-    index("standups_date_idx").on(t.date),
+    unique("standups_crew_id_user_id_date_unique").on(t.crewId, t.userId, t.date),
+    // Feed: all standups for a crew on a given day.
+    index("standups_crew_id_date_idx").on(t.crewId, t.date),
   ],
 );
 
@@ -59,6 +91,9 @@ export const blockers = pgTable(
   "blockers",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    crewId: uuid("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
     authorId: uuid("author_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -76,8 +111,8 @@ export const blockers = pgTable(
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   },
   (t) => [
-    // Blocker board: WHERE status = ? ORDER BY created_at DESC, id DESC.
-    index("blockers_status_created_at_idx").on(t.status, t.createdAt.desc(), t.id.desc()),
+    // Blocker board: WHERE crew_id = ? AND status = ? ORDER BY created_at DESC, id DESC.
+    index("blockers_crew_id_status_created_at_idx").on(t.crewId, t.status, t.createdAt.desc(), t.id.desc()),
     // Feed badges: blockers linked to a page of standups.
     index("blockers_standup_id_idx").on(t.standupId),
     // Tag filter: tags @> ARRAY[...].
@@ -101,7 +136,21 @@ export const comments = pgTable(
   (t) => [index("comments_blocker_id_created_at_idx").on(t.blockerId, t.createdAt)],
 );
 
+/** Password sign-in attempts, for the per-email lockout (10 failures in 15 minutes). */
+export const loginAttempts = pgTable(
+  "login_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
+    success: boolean("success").notNull(),
+  },
+  (t) => [index("login_attempts_email_attempted_at_idx").on(t.email, t.attemptedAt)],
+);
+
 export type User = typeof users.$inferSelect;
+export type Crew = typeof crews.$inferSelect;
+export type CrewMember = typeof crewMembers.$inferSelect;
 export type Standup = typeof standups.$inferSelect;
 export type Blocker = typeof blockers.$inferSelect;
 export type Comment = typeof comments.$inferSelect;

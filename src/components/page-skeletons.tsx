@@ -112,9 +112,9 @@ export function TodaySkeleton() {
   );
 }
 
-export function AdminSkeleton() {
+export function SettingsSkeleton() {
   return (
-    <div className="mx-auto max-w-4xl space-y-5" aria-busy="true" aria-label="Loading people">
+    <div className="mx-auto max-w-4xl space-y-5" aria-busy="true" aria-label="Loading crew settings">
       <div className="space-y-2">
         <Skeleton className="h-7 w-24" />
         <Skeleton className="h-4 w-72 max-w-full" />
